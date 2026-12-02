@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duskline Ridge GP — 3D Racing</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="game-root"></div>
+
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="hud-panel" id="race-panel">
+      <div class="hud-big"><span id="lap-label">LAP</span> <span id="lap-now">1</span><span class="dim">/3</span></div>
+      <div class="hud-sub"><span id="pos-now">P4</span> <span class="dim">of 4</span></div>
+    </div>
+    <div class="hud-panel" id="message-panel"><span id="race-message">DUSKLINE RIDGE GP</span></div>
+    <div class="hud-panel" id="speed-panel">
+      <div class="hud-big"><span id="speed-now">0</span><span class="unit"> km/h</span></div>
+      <div class="boost-row"><span class="dim">BOOST</span><div class="boost-bar"><div id="boost-fill"></div></div><span class="dim">[SHIFT]</span></div>
+    </div>
+  </div>
+  <div class="hud-bottom">
+    <div class="hud-panel" id="timing-panel">
+      <div><span class="dim">LAST</span> <span id="time-last">--:--.---</span></div>
+      <div><span class="dim">BEST</span> <span id="time-best">--:--.---</span></div>
+      <div><span class="dim">TOTAL</span> <span id="time-total">0:00.000</span></div>
+      <div id="finish-chip" class="hidden"><span class="dim">FINISH IN</span> <span id="finish-dist">--</span></div>
+    </div>
+    <div class="hud-panel" id="hint-panel">
+      <span>W A S D / arrows — drive</span><span>SPACE — drift</span><span>SHIFT — boost</span><span>R — reset</span><span>M — mute</span>
+    </div>
+  </div>
+  <div id="countdown" class="hidden">3</div>
+  <div id="wrong-way" class="hidden">WRONG WAY</div>
+</div>
+
+<div id="menu">
+  <div class="menu-card">
+    <div class="menu-kicker">MAKE.FUN &middot; BEST RACING GAME</div>
+    <h1>DUSKLINE<br>RIDGE GP</h1>
+    <p class="menu-sub">A sunset ridge circuit. Three laps, three rivals, one dirt shortcut through the hairpin — and the light dies as you race. Brake early, boost late.</p>
+    <button id="start-button">START RACE</button>
+    <div class="menu-controls">
+      <span><b>W / &uarr;</b> accelerate</span><span><b>S / &darr;</b> brake / reverse</span>
+      <span><b>A D / &larr; &rarr;</b> steer</span><span><b>SPACE</b> drift</span>
+      <span><b>SHIFT</b> boost</span><span><b>R</b> reset to track</span>
+    </div>
+    <p class="menu-foot">3 laps &middot; 4 cars &middot; dusk turns to night on lap 3</p>
+  </div>
+</div>
+
+<div id="results" class="hidden">
+  <div class="menu-card">
+    <div class="menu-kicker">RACE COMPLETE</div>
+    <h1 id="results-title">P2 — FINISH</h1>
+    <p class="menu-sub" id="results-line">Total 2:31.408 &middot; Best lap 0:48.912</p>
+    <button id="restart-button">RACE AGAIN</button>
+    <p class="menu-foot">Press Enter to race again</p>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
