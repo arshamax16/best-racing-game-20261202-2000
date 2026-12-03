@@ -99,7 +99,7 @@ export function createPlayerCar(track, scene) {
     x: 0, z: 0, y: 0, heading: 0, speed: 0,
     steerVisual: 0, driftAmount: 0,
     boostMeter: 1, boosting: false,
-    lastSample: 0, lateral: 0, offTrack: false, onDirt: false,
+    lastSample: 0, lateral: 0, lateralTrue: 0, offTrack: false, onDirt: false,
     wrongWay: false, spin: 0,
   };
 
@@ -205,17 +205,45 @@ export function createPlayerCar(track, scene) {
     // on top of it or past it:
     //   limit = 7 (road) + 2.6 (wall centreline) - 0.25 (wall half-thick)
     //         - 0.95 (car half-width) - 0.1 (margin) = 8.3.
-    // Skipped on the dirt shortcut, which runs far from the main-loop
-    // centreline by design (its nearest-sample lateral is large).
+    // FIX (3 Dec, round 2): the round-1 clamp still leaked at the dirt
+    // shortcut, two ways. (1) The old chord ran within ~11 m of the
+    // centreline for ~26 m at each end, so the dirt capsule swallowed the
+    // wall line over both stretches and the blanket on-dirt skip let a car
+    // scraping the wall straight through onto the grass. The chord ends
+    // now sit on the road (track.js) so the dirt only meets the wall at two
+    // ~6 m gates. A car that slips through a gate lands on the dirt strip
+    // (a designed surface, never the grass) and can drive the shortcut or
+    // steer back to the road; the gates are the price of an enterable
+    // shortcut — a truly continuous wall would make the strip unreachable.
+    // (2) The clamp decided on the windowed nearest sample, whose lateral
+    // reads far too small off-track inside a tight curve — so a car that
+    // did get out could sit on the grass with the clamp never firing. The
+    // clamp now decides on the TRUE lateral from a full scan; lastSample
+    // stays windowed so lap logic keeps its continuity.
     const WALL_LATERAL = ROAD_HALF_WIDTH + 1.3; // 8.3 m from centreline
     const after = nearestSample(track.samples, track.trackLength, state.x, state.z, state.lastSample);
     state.lastSample = after.index;
-    if (!state.onDirt && Math.abs(after.lateral) > WALL_LATERAL) {
-      const s = after.sample;
+    const afterFull = nearestSample(track.samples, track.trackLength, state.x, state.z, state.lastSample, true);
+    state.lateralTrue = afterFull.lateral;
+    // The dirt shortcut is the ONE gap in the wall: the dirt strip crosses
+    // the wall line at its two ends (see track.js), and a car on the strip
+    // passes through there onto the dirt, as designed. Everywhere else the
+    // wall holds. The gap is only ~6 m of track at each end now (the old
+    // chord left ~26 m open at each end), and a car that leaves the strip
+    // is clamped back the moment it touches grass — the full-scan lateral
+    // above makes that hold even off-track inside a tight curve.
+    // Recompute onDirt AFTER the move: the value above is from the
+    // pre-move position, and a car that steps off the dirt mid-substep
+    // would otherwise get one free substep past the wall (lat 8.4-9.0)
+    // before the clamp notices. With the fresh value the clamp fires the
+    // instant the car leaves the strip.
+    state.onDirt = onDirtShortcut(track, state.x, state.z);
+    if (!state.onDirt && Math.abs(afterFull.lateral) > WALL_LATERAL) {
+      const s = afterFull.sample;
       const nx = -s.tan.z, nz = s.tan.x;
-      const side = Math.sign(after.lateral);
-      state.x = s.pos.x + nx * side * WALL_LATERAL + s.tan.x * after.along;
-      state.z = s.pos.z + nz * side * WALL_LATERAL + s.tan.z * after.along;
+      const side = Math.sign(afterFull.lateral);
+      state.x = s.pos.x + nx * side * WALL_LATERAL + s.tan.x * afterFull.along;
+      state.z = s.pos.z + nz * side * WALL_LATERAL + s.tan.z * afterFull.along;
       // Outward speed across the wall (signed lateral velocity).
       const fx = Math.sin(state.heading), fz = Math.cos(state.heading);
       const outward = (fx * nx + fz * nz) * side * state.speed;

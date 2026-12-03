@@ -20,11 +20,19 @@ const CONTROL_POINTS = [
 
 const GATE_FRACTIONS = [0.35, 0.60, 0.85]; // must be crossed in order for a lap to count
 
-// The dirt shortcut chord across the hairpin: from the straight before the
-// hairpin to the exit after it. It saves distance but the dirt is slow and
-// the tyre stacks bite. It rejoins before the first gate, so laps still count.
-const SHORTCUT_A = new THREE.Vector3(222, 0, 26);
-const SHORTCUT_B = new THREE.Vector3(228, 0, 172);
+// The dirt shortcut chord across the hairpin: from the road edge at the
+// hairpin entry to the centreline at the exit after it. It saves distance
+// but the dirt is slow and the tyre stacks bite. It rejoins ~23 m before
+// the first gate, so laps still count.
+// FIX (3 Dec, round 2): the old chord endpoints sat ~11 m off the
+// centreline, so the chord ran within ~11 m of the centreline for ~26 m at
+// each end — and the dirt capsule (3.6 m) swallowed the wall line (8.3 m)
+// over both stretches, so the wall clamp (skipped on dirt) let the car
+// straight through the wall. Both ends now sit ON the road and the chord
+// crosses the wall line steeply, so the dirt only meets the wall at two
+// ~6 m gates: the designed shortcut entries.
+const SHORTCUT_A = new THREE.Vector3(217.2, 0, 29.1); // road edge, hairpin entry (dist ~225)
+const SHORTCUT_B = new THREE.Vector3(214.8, 0, 178.9); // centreline, hairpin exit (dist ~420)
 
 function makeCheckerTexture() {
   const c = document.createElement('canvas');
@@ -45,7 +53,13 @@ function makeBannerTexture() {
   const g = c.getContext('2d');
   g.fillStyle = '#160a2e'; g.fillRect(0, 0, 1024, 128);
   g.fillStyle = '#ff7a1a'; g.fillRect(0, 0, 1024, 10); g.fillRect(0, 118, 1024, 10);
-  g.fillStyle = '#ffd24d'; g.font = '900 64px Arial, sans-serif';
+  // FIX (3 Dec, round 2): the 64px text measured 961px on the 1024px
+  // canvas — it fits, but it spans 12.7 m of the 13.5 m banner, so the
+  // "DU" sits 0.4 m from the banner's left edge and the left post (seen at
+  // an angle from the grid) covers it. At 48px the text is 721px / 9.5 m,
+  // centred with ~2 m of banner clear on each side, so the full
+  // "DUSKLINE RIDGE GP • FINISH" reads from the grid.
+  g.fillStyle = '#ffd24d'; g.font = '900 48px Arial, sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('DUSKLINE RIDGE GP  •  FINISH', 512, 66);
   const t = new THREE.CanvasTexture(c);
@@ -199,15 +213,31 @@ export function createTrack(scene) {
   line.position.set(s0.pos.x, s0.pos.y + 0.06, s0.pos.z);
   scene.add(line);
 
+  // FIX (3 Dec, round 2): the posts stood at lateral +/-8.6 m — between the
+  // road edge (7 m) and the wall (9.6 m) — so the left post blocked the
+  // driving line at the finish line and covered the banner text, and the
+  // car (clamped to 8.3 m, half-width 0.95 m) clipped its base. The posts
+  // now stand OUTSIDE the wall (wall centreline 9.6 m, outer face 9.85 m),
+  // so nothing stands on the road and the full banner is visible.
+  // NOTE the frame: the posts are children of the gantry GROUP, whose
+  // rotation aligns local +z with the tangent — so in the group's local
+  // frame the lateral axis is local X, and a post belongs at
+  // (side * GANTRY_HALF, 3.75, 0). The old code set the local position
+  // from the WORLD normal (nx0, nz0), which at the line (tangent ~+x)
+  // is (0, 1) — so the posts landed at local (0, 3.75, +/-8.6), i.e. 8.6 m
+  // FORE and AFT of the line on the CENTRELINE, standing on the road.
+  // That is the pillar the playtest hit; moving the number to 11.0 alone
+  // only pushed it further along the road.
+  const GANTRY_HALF = ROAD_HALF_WIDTH + 4.0; // 11.0 m from the centreline
   const gantry = new THREE.Group();
   const postMat = new THREE.MeshStandardMaterial({ color: 0x241a3d, roughness: 0.6, metalness: 0.4 });
   for (const side of [-1, 1]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.9, 7.5, 0.9), postMat);
-    post.position.set(nx0 * side * (ROAD_HALF_WIDTH + 1.6), 3.75, nz0 * side * (ROAD_HALF_WIDTH + 1.6));
+    post.position.set(side * GANTRY_HALF, 3.75, 0);
     post.castShadow = true;
     gantry.add(post);
   }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry((ROAD_HALF_WIDTH + 1.6) * 2 + 0.9, 1.1, 1.0), postMat);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(GANTRY_HALF * 2 + 0.9, 1.1, 1.0), postMat);
   beam.position.y = 7.2; beam.castShadow = true;
   gantry.add(beam);
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 1.7),
@@ -352,7 +382,15 @@ export function sampleAtDistance(samples, trackLength, dist) {
 }
 
 // Nearest sample to a world position; searches around the last index first.
-export function nearestSample(samples, trackLength, x, z, lastIndex) {
+// FIX (3 Dec, round 2): the +/-30-sample window can return a sample tens of
+// metres away when the car is off the track inside a tight curve (the true
+// closest point sits outside the window), and the lateral projected onto
+// that sample's normal then reads far too small — so a car that did get off
+// the track could sit on the grass with the wall clamp never firing. Pass
+// full=true to search every sample: the lateral is then the true distance
+// to the centreline. The car physics uses the full scan for the wall clamp;
+// lap logic keeps the windowed search (its continuity matters there).
+export function nearestSample(samples, trackLength, x, z, lastIndex, full = false) {
   const total = samples.length;
   const search = (from, span) => {
     let best = from, bestD = Infinity;
@@ -365,8 +403,21 @@ export function nearestSample(samples, trackLength, x, z, lastIndex) {
     }
     return { index: best, distSq: bestD };
   };
-  let r = search(lastIndex, 30);
-  if (r.distSq > 900) r = search(lastIndex, total / 2); // lost: full scan
+  let r;
+  if (full) {
+    // True nearest sample: a straight scan of all 900 samples.
+    let best = 0, bestD = Infinity;
+    for (let j = 0; j < total; j++) {
+      const s = samples[j];
+      const dx = s.pos.x - x, dz = s.pos.z - z;
+      const dd = dx * dx + dz * dz;
+      if (dd < bestD) { bestD = dd; best = j; }
+    }
+    r = { index: best, distSq: bestD };
+  } else {
+    r = search(lastIndex, 30);
+    if (r.distSq > 900) r = search(lastIndex, total / 2); // lost: full scan
+  }
   const s = samples[r.index];
   const dx = x - s.pos.x, dz = z - s.pos.z;
   const lateral = dx * -s.tan.z + dz * s.tan.x; // signed: + is left of travel
@@ -374,8 +425,14 @@ export function nearestSample(samples, trackLength, x, z, lastIndex) {
   return { index: r.index, sample: s, lateral, along, dist: Math.sqrt(r.distSq) };
 }
 
-// Is a world point on the dirt shortcut strip? (point-to-segment test)
-export function onDirtShortcut(track, x, z) {
+// Distance from a world point to the dirt-shortcut chord (segment A-B).
+// FIX (3 Dec, round 2): the wall clamp's shortcut gap needs this directly —
+// the car turning onto the dirt needs a little more room than the 3.6 m
+// driving tube where the chord meets the road (the road curves away from
+// the chord, so the car is ~4.5 m from the chord by the time it reaches the
+// wall line), while mid-chord the car must be clamped the moment it leaves
+// the tube, so it can never roam onto the grass.
+export function distToDirtChord(track, x, z) {
   const { a, b } = track.shortcut;
   const abx = b.x - a.x, abz = b.z - a.z;
   const lenSq = abx * abx + abz * abz;
@@ -383,5 +440,10 @@ export function onDirtShortcut(track, x, z) {
   t = Math.max(0, Math.min(1, t));
   const cx = a.x + abx * t, cz = a.z + abz * t;
   const dx = x - cx, dz = z - cz;
-  return dx * dx + dz * dz < 3.6 * 3.6;
+  return Math.sqrt(dx * dx + dz * dz);
+}
+
+// Is a world point on the dirt shortcut strip? (point-to-segment test)
+export function onDirtShortcut(track, x, z) {
+  return distToDirtChord(track, x, z) < 3.6;
 }

@@ -40,6 +40,7 @@ function main() {
   const player = createPlayerCar(track, scene);
   const rivals = createRivals(track, scene);
   const hud = createHud();
+  hud.initMinimap(track.samples, track.shortcut);
   const audio = createAudio();
   const input = createInput();
 
@@ -225,6 +226,7 @@ function main() {
       }
       // Rev the engine on the grid.
       audio.update(input.throttle ? 0.25 : 0.08, false, false, true);
+      hud.drawMinimap(player.state.x, player.state.z, rivals.rivals);
       updateCamera(rawDt);
       renderer.render(scene, camera);
       return;
@@ -249,6 +251,7 @@ function main() {
       hud.setBoost(player.state.boostMeter);
       hud.setTimes(race.lastLap, race.bestLap, race.raceTime);
       hud.setWrongWay(player.state.wrongWay);
+      hud.drawMinimap(player.state.x, player.state.z, rivals.rivals);
       const near = nearestSample(track.samples, track.trackLength, player.state.x, player.state.z, player.state.lastSample);
       const toLine = (track.trackLength - near.sample.dist) % track.trackLength;
       hud.setFinishDistance(toLine);
@@ -292,7 +295,7 @@ function main() {
         speedKmh: Math.abs(player.state.speed) * KMH, lap: race.lap, position: race.position,
         progressDist: near.sample.dist, progressFrac: near.sample.dist / track.trackLength,
         x: player.state.x, z: player.state.z, heading: player.state.heading,
-        lateral: near.lateral, offTrack: player.state.offTrack, boost: player.state.boostMeter,
+        lateral: near.lateral, lateralTrue: player.state.lateralTrue, offTrack: player.state.offTrack, boost: player.state.boostMeter,
         raceTime: race.raceTime, gatesPassed: race.gatesPassed, lapTimes: [...race.lapTimes],
         trackLength: track.trackLength,
       };
