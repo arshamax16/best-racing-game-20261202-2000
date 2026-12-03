@@ -177,10 +177,17 @@ export function createPlayerCar(track, scene) {
     const steerTarget = input.steer * maxSteer;
     state.steerVisual += (steerTarget - state.steerVisual) * Math.min(1, dt * 8);
     const turnRate = (state.steerVisual / Math.max(0.35, WHEEL_BASE)) * state.speed * grip * (drifting ? 0.75 : 1);
-    state.heading += turnRate * dt;
+    // FIX (3 Dec): steering was inverted — positive steer (D / ArrowRight)
+    // INCREASED the heading, but with forward = (sin h, cos h) and the
+    // chase camera behind the car, increasing the heading swings the nose
+    // toward screen LEFT. D must DECREASE the heading to turn right
+    // (the camera look-ahead and body roll already assumed D = right).
+    state.heading -= turnRate * dt;
     if (drifting) {
       state.speed -= Math.abs(state.speed) * 0.25 * dt;
-      state.driftAmount += (state.steerVisual * 0.55 - state.driftAmount) * Math.min(1, dt * 6);
+      // Drift yaw mirrors the heading fix: steering right (steerVisual > 0)
+      // must yaw the nose right of the velocity, i.e. a NEGATIVE offset.
+      state.driftAmount += (-state.steerVisual * 0.55 - state.driftAmount) * Math.min(1, dt * 6);
     } else {
       state.driftAmount *= Math.max(0, 1 - dt * 6);
     }
@@ -189,23 +196,43 @@ export function createPlayerCar(track, scene) {
     state.x += fx * state.speed * dt;
     state.z += fz * state.speed * dt;
 
-    // Walls: clamp just outside the kerbs, bleed speed, and scrape along the
-    // wall: blend the heading toward the track tangent so the car slides
-    // along the barrier instead of wedging nose-first into it.
+    // Walls: a CONTINUOUS lateral constraint, not a suggestion. The old
+    // clamp sat at ROAD_HALF_WIDTH + 2.4 — past the wall's inner face
+    // (wall centreline +2.6, half-thickness 0.25) — so the car centre could
+    // sit on the wall line, straddle the 0.9 m wall and grind along its top
+    // at 0–5 km/h while speed *= 0.7 fired every substep. The car now stops
+    // with its outer edge flush to the wall's inner face and can never get
+    // on top of it or past it:
+    //   limit = 7 (road) + 2.6 (wall centreline) - 0.25 (wall half-thick)
+    //         - 0.95 (car half-width) - 0.1 (margin) = 8.3.
+    // Skipped on the dirt shortcut, which runs far from the main-loop
+    // centreline by design (its nearest-sample lateral is large).
+    const WALL_LATERAL = ROAD_HALF_WIDTH + 1.3; // 8.3 m from centreline
     const after = nearestSample(track.samples, track.trackLength, state.x, state.z, state.lastSample);
     state.lastSample = after.index;
-    if (Math.abs(after.lateral) > ROAD_HALF_WIDTH + 2.4) {
+    if (!state.onDirt && Math.abs(after.lateral) > WALL_LATERAL) {
       const s = after.sample;
       const nx = -s.tan.z, nz = s.tan.x;
-      const clamped = Math.sign(after.lateral) * (ROAD_HALF_WIDTH + 2.4);
-      state.x = s.pos.x + nx * clamped + s.tan.x * after.along;
-      state.z = s.pos.z + nz * clamped + s.tan.z * after.along;
-      state.speed *= 0.7;
+      const side = Math.sign(after.lateral);
+      state.x = s.pos.x + nx * side * WALL_LATERAL + s.tan.x * after.along;
+      state.z = s.pos.z + nz * side * WALL_LATERAL + s.tan.z * after.along;
+      // Outward speed across the wall (signed lateral velocity).
+      const fx = Math.sin(state.heading), fz = Math.cos(state.heading);
+      const outward = (fx * nx + fz * nz) * side * state.speed;
       const tangentHeading = Math.atan2(s.tan.x, s.tan.z);
-      let dh = tangentHeading - state.heading;
-      while (dh > Math.PI) dh -= 2 * Math.PI;
-      while (dh < -Math.PI) dh += 2 * Math.PI;
-      state.heading += dh * 0.12;
+      if (outward > 1.5) {
+        // Bounce: reflect the heading across the track tangent so the car
+        // comes off the wall instead of grinding along it, and keep most of
+        // its speed (one hit costs ~38%, not 30% per substep).
+        state.heading = 2 * tangentHeading - state.heading;
+        state.speed *= 0.62;
+      } else {
+        // Sliding along the wall: ease the heading toward the tangent.
+        let dh = tangentHeading - state.heading;
+        while (dh > Math.PI) dh -= 2 * Math.PI;
+        while (dh < -Math.PI) dh += 2 * Math.PI;
+        state.heading += dh * 0.05;
+      }
     }
 
     // Wrong way: moving against the track direction.

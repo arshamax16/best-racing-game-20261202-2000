@@ -292,7 +292,7 @@ function main() {
         speedKmh: Math.abs(player.state.speed) * KMH, lap: race.lap, position: race.position,
         progressDist: near.sample.dist, progressFrac: near.sample.dist / track.trackLength,
         x: player.state.x, z: player.state.z, heading: player.state.heading,
-        offTrack: player.state.offTrack, boost: player.state.boostMeter,
+        lateral: near.lateral, offTrack: player.state.offTrack, boost: player.state.boostMeter,
         raceTime: race.raceTime, gatesPassed: race.gatesPassed, lapTimes: [...race.lapTimes],
         trackLength: track.trackLength,
       };

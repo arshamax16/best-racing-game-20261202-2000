@@ -54,6 +54,27 @@ function makeBannerTexture() {
   return t;
 }
 
+function makeAsphaltTexture() {
+  // Dark near-black asphalt with lighter/darker speckle and two faint
+  // darker tyre bands, so the road reads as tarmac, not flat colour.
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#232529'; g.fillRect(0, 0, 128, 128);
+  // Tyre bands (darker, along the driving direction = canvas Y).
+  g.fillStyle = 'rgba(0,0,0,0.22)';
+  g.fillRect(28, 0, 22, 128); g.fillRect(78, 0, 22, 128);
+  for (let i = 0; i < 900; i++) {
+    const v = Math.random();
+    g.fillStyle = v < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.28)';
+    g.fillRect(Math.random() * 128, Math.random() * 128, 1.6, 1.6);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function makeDashTexture() {
   const c = document.createElement('canvas');
   c.width = 16; c.height = 64;
@@ -82,7 +103,11 @@ function ribbonGeometry(curve, samples, halfWidth, vRepeat) {
     uv[uvo] = 0; uv[uvo + 1] = t * vRepeat; uv[uvo + 2] = 1; uv[uvo + 3] = t * vRepeat;
     if (i < samples) {
       const a = i * 2;
-      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      // FIX (3 Dec): the old winding (a, a+1, a+2 / a+1, a+3, a+2) faced
+      // DOWN — the ribbon was backface-culled from above, so the road was
+      // invisible and the green ground plane showed through instead. This
+      // order faces UP.
+      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -111,9 +136,14 @@ export function createTrack(scene) {
   trackLength += samples[0].pos.distanceTo(samples[SAMPLE_COUNT - 1].pos);
   for (const s of samples) s.frac = s.dist / trackLength;
 
-  // --- Road ribbon ---
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x3a3f4a, roughness: 0.92, metalness: 0.05 });
-  const road = new THREE.Mesh(ribbonGeometry(curve, 600, ROAD_HALF_WIDTH, 1), roadMat);
+  // --- Road ribbon: dark asphalt, unmistakably not grass ---
+  // FIX (3 Dec): the ribbon winding faced down (see ribbonGeometry), so the
+  // road mesh was culled and the green ground showed through — the road
+  // LOOKED green. With the winding fixed the road is visible again; it is
+  // also darkened to near-black asphalt with a speckle texture so it reads
+  // as tarmac against the green grass at a glance.
+  const roadMat = new THREE.MeshStandardMaterial({ map: makeAsphaltTexture(), roughness: 0.94, metalness: 0.02 });
+  const road = new THREE.Mesh(ribbonGeometry(curve, 600, ROAD_HALF_WIDTH, 160), roadMat);
   road.receiveShadow = true;
   scene.add(road);
 
@@ -226,7 +256,7 @@ export function createTrack(scene) {
       const o = i * 6;
       pos[o] = cx + nx * 3.5; pos[o + 1] = cy; pos[o + 2] = cz + nz * 3.5;
       pos[o + 3] = cx - nx * 3.5; pos[o + 4] = cy; pos[o + 5] = cz - nz * 3.5;
-      if (i < segs) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      if (i < segs) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } // faces UP (see ribbonGeometry fix)
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -255,7 +285,11 @@ export function createTrack(scene) {
   }
 
   // --- Barriers: low walls just outside the kerbs ---
-  const wallGeo = new THREE.BoxGeometry(0.5, 0.9, 3.2);
+  // FIX (3 Dec): segments were 3.2 m long on a 3.2 m pitch, so on curves
+  // the straight boxes left wedge gaps the car could slip into; they are
+  // now 3.6 m long (overlapping on straights, gap-free on curves) and
+  // 1.1 m tall so the barrier reads as a wall the car cannot climb.
+  const wallGeo = new THREE.BoxGeometry(0.5, 1.1, 3.6);
   const wallMat = new THREE.MeshStandardMaterial({ color: 0x8f96a8, roughness: 0.7, metalness: 0.2 });
   const wallCount = Math.floor(trackLength / 3.2) * 2;
   const walls = new THREE.InstancedMesh(wallGeo, wallMat, wallCount);
@@ -266,7 +300,7 @@ export function createTrack(scene) {
       const nx = -s.tan.z, nz = s.tan.x;
       q.setFromAxisAngle(up, Math.atan2(s.tan.x, s.tan.z));
       m4.compose(
-        new THREE.Vector3(s.pos.x + nx * side * (ROAD_HALF_WIDTH + 2.6), s.pos.y + 0.45, s.pos.z + nz * side * (ROAD_HALF_WIDTH + 2.6)),
+        new THREE.Vector3(s.pos.x + nx * side * (ROAD_HALF_WIDTH + 2.6), s.pos.y + 0.55, s.pos.z + nz * side * (ROAD_HALF_WIDTH + 2.6)),
         q, new THREE.Vector3(1, 1, 1));
       walls.setMatrixAt(wi++, m4);
     }
@@ -295,7 +329,7 @@ function edgeRibbon(curve, side) {
     const o = i * 6;
     pos[o] = p.x + nx * side * (off - w); pos[o + 1] = p.y + 0.04; pos[o + 2] = p.z + nz * side * (off - w);
     pos[o + 3] = p.x + nx * side * (off + w); pos[o + 4] = p.y + 0.04; pos[o + 5] = p.z + nz * side * (off + w);
-    if (i < samples) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    if (i < samples) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } // faces UP (see ribbonGeometry fix)
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
